@@ -2851,3 +2851,40 @@ class PatentTitleGateWordsTests(TestCase):
         with_aliases, _ = _collect_domain(*args, research_aliases=self.ALIASES, **kwargs)
         self.assertEqual(without, [])
         self.assertEqual([s.title for s in with_aliases], ["US7453176B2 - Harmonic drive motor - Google Patents"])
+
+
+class UsingIsNotATopicWordTests(TestCase):
+    """"Using" is in almost every abstract, so it must not score relevance (#1165)."""
+
+    TOPIC = "Energy-harvesting road infrastructure using embedded photovoltaic modules"
+
+    def test_using_is_not_a_topic_keyword(self):
+        from academic_agent.source_pipeline import _topic_keywords
+
+        keywords = _topic_keywords(self.TOPIC)
+        self.assertNotIn("using", keywords)
+        self.assertIn("road", keywords)
+        self.assertIn("photovoltaic", keywords)
+
+    def test_a_road_asset_paper_does_not_reach_three_points_through_using(self):
+        """Production, 2026-12-20: a road-sign detection paper scored 3 against
+        this alias with "road", "infrastructure" and "using"."""
+        from academic_agent.source_pipeline import _filter_by_relevance
+
+        source = AcademicTechnologyRelevanceTests._source
+        sources = [
+            source("A1", "Photovoltaic road pavement for energy harvesting",
+                   "Embedded photovoltaic modules in road pavement harvest solar energy."),
+            source("A2", "Solar road infrastructure with embedded photovoltaic panels",
+                   "A road infrastructure design embedding photovoltaic modules for energy."),
+            source("A3", "Energy-harvesting photovoltaic pavement modules",
+                   "Photovoltaic modules embedded in road surfaces harvest energy."),
+            source("A4", "Road asset detection on highways using vision models",
+                   "Vision models find road signs and other infrastructure in highway images "
+                   "using detection and segmentation."),
+        ]
+
+        kept, removed = _filter_by_relevance(sources, self.TOPIC, min_score=3, min_keep=3)
+
+        self.assertEqual({item.source_id for item in kept}, {"A1", "A2", "A3"})
+        self.assertEqual([(item.source_id, score) for item, score in removed], [("A4", 2)])
