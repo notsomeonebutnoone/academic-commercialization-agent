@@ -295,12 +295,29 @@ _MODE_CODE_OR_PHRASE = re.compile(
 )
 _NOT_ESTABLISHED_WORDS: dict[str, str] = {
     "Spanish": "no establecido",
-    "French": "non établi",
+    # "Non établi" has to agree with its subject ("les seuils sont non
+    # établis", "l'échéance est non établie"), which the text does not give
+    # reliably. An infinitive agrees with nothing (#1166).
+    "French": "à établir",
     "Japanese": "未確定",
     "Korean": "미확정",
     "German": "nicht festgestellt",
 }
 _NOT_ESTABLISHED_PROSE = re.compile(r"`not established`|(?<![A-Za-z])not established(?![A-Za-z])", re.IGNORECASE)
+# A French writer's own word beside the English term, "not established (non
+# établis)" or "non établie (not established)", already agrees with its
+# subject: it stays, with the English term's bold marks, and the English goes
+# (#1166). Brackets, backticks and bold marks vary as in _drop_bracketed_repeat().
+_EN_NOT_ESTABLISHED = r"(?:`not established`|(?<![A-Za-z])not established(?![A-Za-z]))"
+_FR_OWN_NOT_ESTABLISHED = r"non établie?s?(?![\w])"
+_FR_OWN_AFTER = re.compile(
+    rf"{_EN_NOT_ESTABLISHED}(\**)[ \t]*[(（][ \t]*\**`?({_FR_OWN_NOT_ESTABLISHED})`?\**[ \t]*[)）]",
+    re.IGNORECASE,
+)
+_FR_OWN_BEFORE = re.compile(
+    rf"({_FR_OWN_NOT_ESTABLISHED})(\**)[ \t]*[(（][ \t]*\**{_EN_NOT_ESTABLISHED}\**[ \t]*[)）]",
+    re.IGNORECASE,
+)
 # A Chinese character or full-width mark; a space between one and the word
 # that replaces a code was there to set the code off, and goes with it.
 _CJK = re.compile(r"[　-〿㐀-鿿＀-￯]")
@@ -351,6 +368,10 @@ def _not_established_words(text: str, language: str | None) -> str:
         if language == "German" and match.group().lstrip("`")[0].isupper():
             return word.capitalize()
         return word
+
+    if language == "French":
+        text = _FR_OWN_AFTER.sub(lambda m: m.group(2) + m.group(1), text)
+        text = _FR_OWN_BEFORE.sub(r"\1\2", text)
 
     return _drop_bracketed_repeat(_NOT_ESTABLISHED_PROSE.sub(translate, text), (word,))
 
