@@ -181,7 +181,9 @@ FAILED_STATUS_MARK = "run-status:failed:v1"
 #: (after 只有/仅有/僅有/来自/來自/根据/根據 or by/from/in/per/see, or before 的).
 #: v51: the brief reads a gate named with a letter ("Gate A") and the Korean
 #: "게이트" as the first step.
-DISPLAY_MARK = "report-display:v51"
+#: v52: a report in another language drops the English "owner-approved" beside
+#: its own words, and Chinese writes the bare term as 经批准的 / 經核准的.
+DISPLAY_MARK = "report-display:v52"
 
 _REPORT_LANGUAGE_TAGS = {
     "English": "en",

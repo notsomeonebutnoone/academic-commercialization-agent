@@ -79,7 +79,7 @@ from __future__ import annotations
 import json
 import re
 import unicodedata
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -769,7 +769,24 @@ def fixed_headings(language: str | None) -> tuple[str, ...] | None:
 # English beside it: "未确立（not established）". Only these go, and only after
 # a word in the report's own script; other glosses ("（FTO）", "（BIPV）") are
 # abbreviations a reader may need, and stay.
-_CONTRACT_GLOSS = re.compile(r"[ \t]*[(（](?:not established|gated action plan|analyst proposal)[)）]")
+_CONTRACT_GLOSS = re.compile(
+    r"[ \t]*[(（](?:not established|gated action plan|analyst proposal|owner-approved)[)）]"
+)
+# "（owner-approved，原义保留）": the term goes and the rest of the bracket stays.
+_OWNER_APPROVED_FIRST = re.compile(r"(?<=[(（])owner-approved[，,][ \t]*(?=[^()（）]+[)）])")
+# A Latin-script report writes its own word for "approved" a little before
+# the bracket ("genehmigte Kriterien (owner-approved)"); the ending of that
+# word depends on the noun, so only the bracket goes.
+_LATIN_APPROVED_LANGUAGES = frozenset({"German", "Spanish", "Portuguese", "French", "Italian"})
+_LATIN_OWNER_APPROVED = re.compile(r"[ \t]*[(（]owner-approved[)）]")
+_LATIN_APPROVED_WORD = re.compile(r"(?:genehmigt|aprobad|aprovad|approuv|approvat)", re.IGNORECASE)
+# Chinese also writes the term bare, between two characters ("不是owner-approved门槛")
+# or before its own words in a bracket ("明确为owner-approved（决策人已批准）").
+_ZH_BARE_OWNER_APPROVED = re.compile(
+    r"(?<=[\u3400-\u9fff])owner-approved"
+    r"(?:[(（](?P<own>[^()（）]*(?:批准|核准|核定)[^()（）]*)[)）]|(?=[\u3400-\u9fff]))"
+)
+_ZH_APPROVED = {"Simplified Chinese": "经批准的", "Traditional Chinese": "經核准的"}
 
 
 def _after_own_word(text: str, at: int) -> bool:
@@ -783,10 +800,27 @@ def _after_own_word(text: str, at: int) -> bool:
     return bool(before) and not before[-1].isascii() and unicodedata.category(before[-1])[0] in "LM"
 
 
+def _after_own_approved_word(text: str, at: int) -> bool:
+    """Whether one of the three words before `at` is the report's word for "approved"."""
+    words = re.findall(r"[^\W\d_]+", text[:at])[-3:]
+    return any(_LATIN_APPROVED_WORD.match(word) for word in words)
+
+
 def _without_contract_glosses(text: str, language: str | None) -> str:
     if (language or "English") == "English":
         return text
-    return _CONTRACT_GLOSS.sub(lambda m: "" if _after_own_word(text, m.start()) else m.group(0), text)
+
+    def drop(pattern: re.Pattern[str], text: str, where: Callable[[str, int], bool]) -> str:
+        return pattern.sub(lambda m: "" if where(text, m.start()) else m.group(0), text)
+
+    text = drop(_CONTRACT_GLOSS, text, _after_own_word)
+    text = drop(_OWNER_APPROVED_FIRST, text, lambda t, at: _after_own_word(t, at - 1))
+    if language in _LATIN_APPROVED_LANGUAGES:
+        text = drop(_LATIN_OWNER_APPROVED, text, _after_own_approved_word)
+    if language in _ZH_APPROVED:
+        approved = _ZH_APPROVED[language]
+        text = _ZH_BARE_OWNER_APPROVED.sub(lambda m: m.group("own") or approved, text)
+    return text
 
 
 # Keep the surrounding spaces in the match so an English word beyond them

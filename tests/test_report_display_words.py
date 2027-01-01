@@ -443,3 +443,29 @@ def test_local_report_and_every_card_quote_use_the_same_displayed_words(language
     assert conclusion["statement"] == statement and conclusion["needle"] == statement
     assert "[A1] On decision_support: not established. A journal." in shown
     assert saved.encode() == original
+
+
+@pytest.mark.parametrize(("saved", "language", "shown"), [
+    ("所有者已批准标准（owner-approved）", "Simplified Chinese", "所有者已批准标准"),
+    ("业主批准的判据（owner-approved，原义保留）", "Simplified Chinese", "业主批准的判据（原义保留）"),
+    ("不是owner-approved门槛", "Simplified Chinese", "不是经批准的门槛"),
+    ("業主核定（owner-approved）", "Traditional Chinese", "業主核定"),
+    ("معيار معتمد من المالك (owner-approved)", "Arabic", "معيار معتمد من المالك"),
+    ("Vom Entscheider genehmigte Kriterien (owner-approved)", "German",
+     "Vom Entscheider genehmigte Kriterien"),
+    ("明确为owner-approved（决策人已批准）", "Simplified Chinese", "明确为决策人已批准"),
+    ("不是owner-approved門檻", "Traditional Chinese", "不是經核准的門檻"),
+])
+def test_a_report_in_another_language_drops_the_english_owner_approved(saved, language, shown):
+    """As reports on the live site wrote it up to 2026-12-31 (#1865)."""
+    assert text_for_display(saved, language) == shown
+
+
+@pytest.mark.parametrize(("saved", "language"), [
+    ("成功标准（owner-approved by the board）", "Simplified Chinese"),
+    ("Criteria (owner-approved) and not owner-approved thresholds.", "English"),
+    ("Owner-approved Kriterium (Gate)", "German"),
+    ("Kriterien für den Start (owner-approved)", "German"),  # no own word for "approved"
+])
+def test_other_owner_approved_text_keeps_its_words(saved, language):
+    assert text_for_display(saved, language) == saved
