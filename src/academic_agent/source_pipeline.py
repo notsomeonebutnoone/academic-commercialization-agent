@@ -42,7 +42,10 @@ from academic_agent.patent_applicants import (
     NOT_ASKED, google_patents_url, is_refusal, patent_page_facts, unread_patent_pages,
 )
 from academic_agent.patent_family import publication_number, same_invention
-from academic_agent.source_title_recovery import recover_official_source_title
+from academic_agent.source_title_recovery import (
+    recover_official_source_title,
+    structural_title_defects,
+)
 
 from academic_agent.source_clients import (  # noqa: F401  (re-exported below)
     s2_wait_turn,
@@ -3491,6 +3494,45 @@ def _justia_patent_title(title: str, link: str) -> str:
     return f"{number} - {stripped}" if number else stripped
 
 
+# Site-wide page names a search service gives as the title of any page of the
+# site ("Press Release Page | Press Information Bureau"), compared with the part
+# before " | " (#1837).
+_SITE_WIDE_TITLES = frozenset({"press release page", "firm"})
+_MARKDOWN_HEADING = re.compile(r"#{1,3}[ \t]+(?P<text>.+?)[ \t#]*")
+_CJK_CHARACTER = re.compile(r"[\u3040-\u30ff\u3400-\u9fff]")
+
+
+def _heading_in_place_of_title(title: str, canonical: str, snippet: str) -> str:
+    """The first line of a market result's text, where the title says nothing.
+
+    A title that is only the page's address or a file name, or a site-wide
+    page name, gives way to the text's first line when that line is a Markdown
+    heading of at least three words (six characters in Chinese or Japanese).
+    Only the first line counts: a heading further down can belong to a menu or
+    to another article.
+    """
+    placeholder = (
+        any(
+            reason in ("host_or_url_only", "date_or_file_name_only")
+            for reason in structural_title_defects(title, canonical)
+        )
+        or title.partition(" | ")[0].strip().casefold() in _SITE_WIDE_TITLES
+    )
+    if not placeholder:
+        return title
+    first_line = snippet.lstrip().partition("\n")[0].strip()
+    match = _MARKDOWN_HEADING.fullmatch(first_line)
+    if match is None:
+        return title
+    heading = _clean_text(re.sub(r"\*\*|__", "", match.group("text")))
+    long_enough = (
+        len(_CJK_CHARACTER.findall(heading)) >= 6
+        if _CJK_CHARACTER.search(heading)
+        else len(heading.split()) >= 3
+    )
+    return heading if long_enough else title
+
+
 def _web_source(
     result: dict[str, Any],
     source_id: str,
@@ -3606,6 +3648,8 @@ def _web_source(
                 "contains only the identifier from the validated official URL."
             )
         title, publisher = _market_title_and_publisher(title, canonical, host)
+        if title_decision.action != "recover":
+            title = _heading_in_place_of_title(title, canonical, snippet)
         if len(title) < 5:
             return None, "search result lacks a usable title or URL"
 

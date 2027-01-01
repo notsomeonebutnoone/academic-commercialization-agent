@@ -4838,3 +4838,76 @@ class OpenAlexRecentAbstractFallbackTests(TestCase):
         self.assertTrue(all(s.published_date.year == 2021 for s in accepted))
         abstract_audit = next(a for a in audits if a.query.startswith("[OA-Recent-Abstract]"))
         self.assertTrue(any("request failed" in r for r in abstract_audit.rejected_reasons))
+
+
+class MarketTitleFromHeadingTests(TestCase):
+    """A market source titled with its address takes the text's own heading (#1837)."""
+
+    _BODY = (
+        "\n\nThe ministry said the models will improve district-level forecasts of "
+        "heavy rainfall across the country over the next two years."
+    )
+
+    def _title(self, title: str, link: str, first_line: str) -> str:
+        source, reason = _web_source(
+            {"title": title, "link": link, "snippet": first_line + self._BODY},
+            "M1", "market", date(2026, 12, 31), lambda url: (True, ""),
+        )
+        self.assertIsNotNone(source, reason)
+        return source.title
+
+    def test_a_site_wide_page_name_takes_the_heading(self):
+        """As saved runs of 2026-12-31 listed a Press Information Bureau release."""
+        title = self._title(
+            "Press Release Page | Press Information Bureau",
+            "https://www.pib.gov.in/PressReleasePage.aspx?PRID=2100000",
+            "# PARLIAMENT QUESTION: ADVANCED COMPUTER SIMULATION MODELS TO IMPROVE "
+            "LOCALISED WEATHER FORECASTING",
+        )
+        self.assertEqual(
+            title,
+            "PARLIAMENT QUESTION: ADVANCED COMPUTER SIMULATION MODELS TO IMPROVE "
+            "LOCALISED WEATHER FORECASTING",
+        )
+
+    def test_an_address_takes_a_heading_but_not_an_ordinary_sentence(self):
+        link = "https://www.sunync.com/news/en/News-20260702-012927.html"
+        self.assertEqual(
+            self._title(link, link, "## **Sunync opens its second solar glass plant**"),
+            "Sunync opens its second solar glass plant",
+        )
+        self.assertEqual(
+            self._title(link, link, "Sunync opened its second plant on Monday, the company said."),
+            link,
+        )
+        self.assertEqual(self._title(link, link, "# Sunync news"), link)  # two words only
+
+    def test_a_chinese_heading_needs_six_characters(self):
+        link = "https://www.sunync.com/news/cn/News-20260702-012927.html"
+        self.assertEqual(self._title(link, link, "# 第二座光伏玻璃工厂投产"), "第二座光伏玻璃工厂投产")
+        self.assertEqual(self._title(link, link, "# 新闻中心"), link)
+
+    def test_only_the_first_line_can_give_the_title(self):
+        link = "https://www.sunync.com/news/en/News-20260702-012927.html"
+        self.assertEqual(
+            self._title(link, link, "Home | Products | News\n# Another article in the menu"),
+            link,
+        )
+
+    def test_a_normal_title_stays_when_the_text_begins_with_another_heading(self):
+        title = "Sodium-ion batteries enter grid storage in Europe"
+        self.assertEqual(
+            self._title(
+                title,
+                "https://www.reuters.com/business/energy/sodium-ion-2026-12-31/",
+                "# A different headline from the same page",
+            ),
+            title,
+        )
+
+    def test_a_recovered_official_title_stays(self):
+        link = "https://www.accessdata.fda.gov/cdrh_docs/pdf21/K213456.pdf"
+        self.assertEqual(
+            self._title(link, link, "# 510(k) SUMMARY OF SAFETY AND EFFECTIVENESS"),
+            "FDA 510(k) record K213456",
+        )
